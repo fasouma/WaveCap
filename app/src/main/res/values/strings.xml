@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">WaveCap</string>
+    <string name="notification_channel_capture">System Audio Capture</string>
+    <string name="notification_channel_overlay">Floating Overlay Control</string>
+    <string name="notification_recording_title">Recording System Audio</string>
+    <string name="notification_overlay_title">WaveCap Floating Control Active</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_record">Record</string>
+    <string name="action_close">Close</string>
+</resources>

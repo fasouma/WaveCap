@@ -1,0 +1,6 @@
+{
+  "name": "WaveCap",
+  "description": "High-quality system audio recorder with floating overlay control, WAV/M4A/OGG format selection, and automatic Music folder date organization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
