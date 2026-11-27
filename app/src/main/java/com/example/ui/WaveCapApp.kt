@@ -86,7 +86,6 @@ fun WaveCapApp(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val captureState by viewModel.captureState.collectAsStateWithLifecycle()
     val isOverlayRunning by viewModel.isOverlayRunning.collectAsStateWithLifecycle()
     val isProjectionArmed by viewModel.isProjectionArmed.collectAsStateWithLifecycle()
     val isProjectMediaAllowedBySystem by viewModel.isProjectMediaAllowedBySystem.collectAsStateWithLifecycle()
@@ -99,7 +98,6 @@ fun WaveCapApp(
     val totalSizeBytes by viewModel.totalSizeBytes.collectAsStateWithLifecycle()
     val selectedFormatFilter by viewModel.selectedFormatFilter.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(WaveCapTab.STUDIO) }
     var trimTarget by remember { mutableStateOf<RecordingItem?>(null) }
@@ -226,7 +224,7 @@ fun WaveCapApp(
     }
 
     val handleToggleCapture: () -> Unit = {
-        when (captureState) {
+        when (viewModel.captureState.value) {
             is CaptureState.Capturing -> viewModel.stopCapture()
             is CaptureState.Finalizing -> Unit
             is CaptureState.Idle, is CaptureState.Error -> {
@@ -315,13 +313,13 @@ fun WaveCapApp(
                                 when (tab) {
                                     WaveCapTab.STUDIO -> StudioScreen(
                                         settings = settings,
-                                        captureState = captureState,
+                                        captureStateFlow = viewModel.captureState,
                                         isProjectionArmed = isProjectionArmed,
                                         isProjectMediaAllowedBySystem = isProjectMediaAllowedBySystem,
                                         isGrantingRoot = isGrantingRoot,
                                         connectedExternalMics = connectedExternalMics,
                                         latestRecording = latestRecording,
-                                        playbackState = playbackState,
+                                        playbackStateFlow = viewModel.playbackState,
                                         previewTargetPath = previewPath,
                                         hasAudioPermission = hasAudioPermission,
                                         hasOverlayPermission = hasOverlayPermission,
@@ -353,7 +351,7 @@ fun WaveCapApp(
                                         organizeByDate = settings.organizeByDate,
                                         selectedFormatFilter = selectedFormatFilter,
                                         searchQuery = searchQuery,
-                                        playbackState = playbackState,
+                                        playbackStateFlow = viewModel.playbackState,
                                         onSelectFormatFilter = viewModel::setFormatFilter,
                                         onSearchQueryChange = viewModel::setSearchQuery,
                                         onRefresh = viewModel::refreshRecordings,

@@ -76,6 +76,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AudioFormatOption
 import com.example.model.PlaybackState
@@ -84,6 +85,9 @@ import com.example.ui.DateRecordingGroup
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioColors
 import com.example.util.Formatters
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun LibraryScreen(
@@ -93,7 +97,7 @@ fun LibraryScreen(
     organizeByDate: Boolean,
     selectedFormatFilter: AudioFormatOption?,
     searchQuery: String,
-    playbackState: PlaybackState,
+    playbackStateFlow: StateFlow<PlaybackState>,
     onSelectFormatFilter: (AudioFormatOption?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -105,6 +109,15 @@ fun LibraryScreen(
     onDelete: (RecordingItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activePlaybackStatus by remember(playbackStateFlow) {
+        playbackStateFlow
+            .map { it.activeRecordingId to it.isPlaying }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = playbackStateFlow.value.let { it.activeRecordingId to it.isPlaying }
+    )
+    val activeRecordingId = activePlaybackStatus.first
+    val isActivePlaying = activePlaybackStatus.second
     val context = LocalContext.current
     val studioColors = LocalStudioColors.current
     var renameTarget by remember { mutableStateOf<RecordingItem?>(null) }
@@ -258,12 +271,15 @@ fun LibraryScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(
-                        bottom = if (playbackState.activeRecordingId != null) 116.dp else 24.dp
+                        bottom = if (activeRecordingId != null) 116.dp else 24.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     groupedRecordings.forEach { group ->
-                        item(key = "header_${group.dateKey}") {
+                        item(
+                            key = "header_${group.dateKey}",
+                            contentType = "header"
+                        ) {
                             DateSectionHeader(
                                 dateLabel = group.dateLabel,
                                 count = group.items.size
@@ -271,10 +287,11 @@ fun LibraryScreen(
                         }
                         items(
                             items = group.items,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "recording" }
                         ) { item ->
-                            val isActive = playbackState.activeRecordingId == item.id
-                            val isPlaying = isActive && playbackState.isPlaying
+                            val isActive = activeRecordingId == item.id
+                            val isPlaying = isActive && isActivePlaying
                             RecordingItemCard(
                                 item = item,
                                 isActive = isActive,
@@ -302,7 +319,7 @@ fun LibraryScreen(
 
         // Animated Bottom Mini-Player Bar
         AnimatedVisibility(
-            visible = playbackState.activeRecordingId != null,
+            visible = activeRecordingId != null,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             modifier = Modifier
@@ -311,9 +328,9 @@ fun LibraryScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             MiniPlayerBar(
-                playbackState = playbackState,
+                playbackStateFlow = playbackStateFlow,
                 onPlayPause = {
-                    val activeId = playbackState.activeRecordingId
+                    val activeId = playbackStateFlow.value.activeRecordingId
                     val item = groupedRecordings.flatMap { it.items }.firstOrNull { it.id == activeId }
                     if (item != null) onTogglePlay(item)
                 },
@@ -629,11 +646,12 @@ private fun RecordingItemCard(
 
 @Composable
 private fun MiniPlayerBar(
-    playbackState: PlaybackState,
+    playbackStateFlow: StateFlow<PlaybackState>,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onClose: () -> Unit
 ) {
+    val playbackState by playbackStateFlow.collectAsStateWithLifecycle()
     val studioColors = LocalStudioColors.current
     val duration = playbackState.durationMs.coerceAtLeast(1L)
     val progress = (playbackState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)

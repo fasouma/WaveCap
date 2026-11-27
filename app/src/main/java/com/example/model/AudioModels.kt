@@ -1,6 +1,7 @@
 package com.example.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
 enum class AudioSourceOption(
     val displayName: String,
@@ -42,6 +43,7 @@ enum class AudioSourceOption(
     )
 }
 
+@Immutable
 data class ExternalMicDevice(
     val id: Int,
     val name: String,
@@ -114,6 +116,7 @@ enum class ThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+@Immutable
 data class RecorderSettings(
     val audioSource: AudioSourceOption = AudioSourceOption.SYSTEM_ONLY,
     val preferredExternalMicId: Int? = null,
@@ -136,6 +139,7 @@ data class RecorderSettings(
 
 sealed interface CaptureState {
     data object Idle : CaptureState
+    @Immutable
     data class Capturing(
         val elapsedMs: Long,
         val capturedBytes: Long,
@@ -149,6 +153,7 @@ sealed interface CaptureState {
     data class Error(val message: String) : CaptureState
 }
 
+@Immutable
 data class RecordingItem(
     val id: Long,
     val uri: Uri,
@@ -164,6 +169,7 @@ data class RecordingItem(
     val sizeBytes: Long
 )
 
+@Immutable
 data class PlaybackState(
     val activeRecordingId: Long? = null,
     val activeTitle: String = "",

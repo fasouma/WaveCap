@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.AudioTrimmer
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class DateRecordingGroup(
     val dateKey: String,
     val dateLabel: String,

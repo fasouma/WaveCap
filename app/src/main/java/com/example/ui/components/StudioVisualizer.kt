@@ -44,12 +44,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -200,18 +201,22 @@ fun AcousticSpectrumCanvas(
     modifier: Modifier = Modifier
 ) {
     val studioColors = LocalStudioColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "idleWave")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "idlePhase"
-    )
+    val phaseState = if (!isCapturing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "idleWave")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "idlePhase"
+        )
+    } else {
+        null
+    }
 
-    val animatedPeak by animateFloatAsState(
+    val animatedPeakState = animateFloatAsState(
         targetValue = if (isCapturing) peakLevel else 0.12f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "peakGlow"
@@ -221,17 +226,31 @@ fun AcousticSpectrumCanvas(
     val secondaryColor = studioColors.waveSecondary
     val mutedColor = MaterialTheme.colorScheme.outline
 
+    val activeBarColors = remember(secondaryColor, primaryColor) {
+        listOf(secondaryColor, primaryColor, secondaryColor)
+    }
+    val idleBarColors = remember(primaryColor, mutedColor) {
+        listOf(
+            primaryColor.copy(alpha = 0.42f),
+            mutedColor.copy(alpha = 0.55f),
+            primaryColor.copy(alpha = 0.42f)
+        )
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(140.dp)
     ) {
+        val phase = phaseState?.value ?: 0f
+        val animatedPeak = animatedPeakState.value
         val barCount = spectrumLevels.size.coerceAtLeast(24)
         val totalWidth = size.width
         val centerY = size.height / 2f
 
         // Subtle ambient center glow while recording
         if (isCapturing || animatedPeak > 0.14f) {
+            val glowRadius = size.height * 0.85f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -239,9 +258,9 @@ fun AcousticSpectrumCanvas(
                         Color.Transparent
                     ),
                     center = Offset(totalWidth / 2f, centerY),
-                    radius = size.height * 0.85f
+                    radius = glowRadius
                 ),
-                radius = size.height * 0.85f,
+                radius = glowRadius,
                 center = Offset(totalWidth / 2f, centerY)
             )
         }
@@ -256,7 +275,16 @@ fun AcousticSpectrumCanvas(
 
         val slotWidth = totalWidth / barCount
         val barWidth = (slotWidth * 0.56f).coerceIn(3.dp.toPx(), 10.dp.toPx())
-        val maxHalfHeight = (size.height * 0.44f)
+        val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val maxHalfHeight = size.height * 0.44f
+        val minHalfHeight = 3.dp.toPx()
+
+        // Single gradient brush per frame instead of allocating 32 brushes per frame
+        val barBrush = Brush.verticalGradient(
+            colors = if (isCapturing) activeBarColors else idleBarColors,
+            startY = centerY - maxHalfHeight,
+            endY = centerY + maxHalfHeight
+        )
 
         for (i in 0 until barCount) {
             val fraction = i.toFloat() / (barCount - 1).coerceAtLeast(1)
@@ -269,34 +297,52 @@ fun AcousticSpectrumCanvas(
                 idleWave.coerceIn(0.05f, 0.25f)
             }
 
-            val barHalfHeight = (level * envelope * maxHalfHeight).coerceAtLeast(3.dp.toPx())
+            val barHalfHeight = (level * envelope * maxHalfHeight).coerceAtLeast(minHalfHeight)
             val x = i * slotWidth + (slotWidth - barWidth) / 2f
 
-            val barColor = if (isCapturing) {
-                Brush.verticalGradient(
-                    colors = listOf(secondaryColor, primaryColor, secondaryColor),
-                    startY = centerY - barHalfHeight,
-                    endY = centerY + barHalfHeight
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.42f),
-                        mutedColor.copy(alpha = 0.55f),
-                        primaryColor.copy(alpha = 0.42f)
-                    ),
-                    startY = centerY - barHalfHeight,
-                    endY = centerY + barHalfHeight
-                )
-            }
-
             drawRoundRect(
-                brush = barColor,
+                brush = barBrush,
                 topLeft = Offset(x, centerY - barHalfHeight),
                 size = Size(barWidth, barHalfHeight * 2f),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                cornerRadius = barRadius
             )
         }
+    }
+}
+
+@Composable
+private fun SonarRingsCanvas(
+    outerColor: Color,
+    secondaryColor: Color
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "sonar")
+    val sonarProgressState = infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sonarProgress"
+    )
+
+    Canvas(modifier = Modifier.size(124.dp)) {
+        val progress = sonarProgressState.value
+        val baseRadius = 43.dp.toPx()
+        val expandRadius = 18.dp.toPx()
+
+        drawCircle(
+            color = outerColor.copy(alpha = (1f - progress) * 0.55f),
+            radius = baseRadius + expandRadius * progress,
+            style = Stroke(width = 2.dp.toPx())
+        )
+
+        val secondaryProgress = (progress + 0.5f) % 1f
+        drawCircle(
+            color = secondaryColor.copy(alpha = (1f - secondaryProgress) * 0.45f),
+            radius = baseRadius + expandRadius * secondaryProgress,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
     }
 }
 
@@ -311,7 +357,7 @@ fun PulseRecordButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val buttonScale by animateFloatAsState(
+    val buttonScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -332,25 +378,14 @@ fun PulseRecordButton(
         label = "innerShapeCorner"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "sonar")
-    val sonarProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sonarProgress"
-    )
-
-    val outerColor by animateColorAsState(
-        targetValue = when {
-            isFinalizing -> studioColors.successAccent
-            isCapturing -> studioColors.wavePrimary
-            else -> studioColors.wavePrimary
-        },
-        label = "outerRingColor"
-    )
+    val outerColor = if (isFinalizing) studioColors.successAccent else studioColors.wavePrimary
+    val gradientColors = remember(isCapturing, studioColors.wavePrimary, studioColors.waveSecondary) {
+        if (isCapturing) {
+            listOf(studioColors.wavePrimary, Color(0xFFC81E1E))
+        } else {
+            listOf(studioColors.wavePrimary, studioColors.waveSecondary)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -361,34 +396,20 @@ fun PulseRecordButton(
         contentAlignment = Alignment.Center
     ) {
         if (isCapturing) {
-            // Animated sonar rings
-            Box(
-                modifier = Modifier
-                    .size(86.dp + (36.dp * sonarProgress))
-                    .clip(CircleShape)
-                    .border(
-                        width = 2.dp,
-                        color = outerColor.copy(alpha = (1f - sonarProgress) * 0.55f),
-                        shape = CircleShape
-                    )
-            )
-            val secondaryProgress = (sonarProgress + 0.5f) % 1f
-            Box(
-                modifier = Modifier
-                    .size(86.dp + (36.dp * secondaryProgress))
-                    .clip(CircleShape)
-                    .border(
-                        width = 1.5.dp,
-                        color = studioColors.waveSecondary.copy(alpha = (1f - secondaryProgress) * 0.45f),
-                        shape = CircleShape
-                    )
+            SonarRingsCanvas(
+                outerColor = outerColor,
+                secondaryColor = studioColors.waveSecondary
             )
         }
 
         // Outer metallic studio ring
         Box(
             modifier = Modifier
-                .scale(buttonScale)
+                .graphicsLayer {
+                    val s = buttonScaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
                 .size(92.dp)
                 .clip(CircleShape)
                 .border(
@@ -411,15 +432,7 @@ fun PulseRecordButton(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (isCapturing) {
-                                listOf(studioColors.wavePrimary, Color(0xFFC81E1E))
-                            } else {
-                                listOf(studioColors.wavePrimary, studioColors.waveSecondary)
-                            }
-                        )
-                    ),
+                    .background(Brush.linearGradient(colors = gradientColors)),
                 contentAlignment = Alignment.Center
             ) {
                 Box(

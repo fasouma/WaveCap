@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AudioFormatOption
 import com.example.model.AudioSourceOption
 import com.example.model.CaptureState
@@ -97,17 +98,20 @@ import com.example.ui.components.PulseRecordButton
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioColors
 import com.example.util.Formatters
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun StudioScreen(
     settings: RecorderSettings,
-    captureState: CaptureState,
+    captureStateFlow: StateFlow<CaptureState>,
     isProjectionArmed: Boolean,
     isProjectMediaAllowedBySystem: Boolean,
     isGrantingRoot: Boolean,
     connectedExternalMics: List<ExternalMicDevice>,
     latestRecording: RecordingItem?,
-    playbackState: PlaybackState,
+    playbackStateFlow: StateFlow<PlaybackState>,
     previewTargetPath: String,
     hasAudioPermission: Boolean,
     hasOverlayPermission: Boolean,
@@ -127,9 +131,20 @@ fun StudioScreen(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isCapturing = captureState is CaptureState.Capturing
-    val isFinalizing = captureState is CaptureState.Finalizing
-    val sourceLocked = isCapturing || isFinalizing
+    val isCapturing by remember(captureStateFlow) {
+        captureStateFlow.map { it is CaptureState.Capturing }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = captureStateFlow.value is CaptureState.Capturing)
+
+    val sourceLocked by remember(captureStateFlow) {
+        captureStateFlow.map { it is CaptureState.Capturing || it is CaptureState.Finalizing }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = captureStateFlow.value is CaptureState.Capturing ||
+            captureStateFlow.value is CaptureState.Finalizing
+    )
+
+    val errorState by remember(captureStateFlow) {
+        captureStateFlow.map { it as? CaptureState.Error }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = captureStateFlow.value as? CaptureState.Error)
 
     Column(
         modifier = modifier
@@ -164,13 +179,12 @@ fun StudioScreen(
             )
 
             AnimatedVisibility(
-                visible = captureState is CaptureState.Error,
+                visible = errorState != null,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                val errorMessage = (captureState as? CaptureState.Error)?.message.orEmpty()
                 ErrorCalloutCard(
-                    message = errorMessage,
+                    message = errorState?.message.orEmpty(),
                     onDismiss = onDismissError
                 )
             }
@@ -186,7 +200,7 @@ fun StudioScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         VisualizerStageCard(
-                            captureState = captureState,
+                            captureStateFlow = captureStateFlow,
                             settings = settings,
                             isProjectionArmed = isProjectionArmed,
                             isProjectMediaAllowedBySystem = isProjectMediaAllowedBySystem,
@@ -202,7 +216,7 @@ fun StudioScreen(
                             latestRecording?.let { item ->
                                 LatestRecordingQuickPlayer(
                                     item = item,
-                                    playbackState = playbackState,
+                                    playbackStateFlow = playbackStateFlow,
                                     onTogglePlay = { onTogglePlayLatest(item) },
                                     onTrim = { onTrimLatest(item) },
                                     onSeek = onSeekPlayback,
@@ -220,7 +234,7 @@ fun StudioScreen(
                 }
             } else {
                 VisualizerStageCard(
-                    captureState = captureState,
+                    captureStateFlow = captureStateFlow,
                     settings = settings,
                     isProjectionArmed = isProjectionArmed,
                     isProjectMediaAllowedBySystem = isProjectMediaAllowedBySystem,
@@ -236,7 +250,7 @@ fun StudioScreen(
                     latestRecording?.let { item ->
                         LatestRecordingQuickPlayer(
                             item = item,
-                            playbackState = playbackState,
+                            playbackStateFlow = playbackStateFlow,
                             onTogglePlay = { onTogglePlayLatest(item) },
                             onTrim = { onTrimLatest(item) },
                             onSeek = onSeekPlayback,
@@ -842,12 +856,13 @@ private fun AudioSourceSelectorBanner(
 @Composable
 private fun LatestRecordingQuickPlayer(
     item: RecordingItem,
-    playbackState: PlaybackState,
+    playbackStateFlow: StateFlow<PlaybackState>,
     onTogglePlay: () -> Unit,
     onTrim: () -> Unit,
     onSeek: (Long) -> Unit,
     onOpenLibrary: () -> Unit
 ) {
+    val playbackState by playbackStateFlow.collectAsStateWithLifecycle()
     val studioColors = LocalStudioColors.current
     val isActive = playbackState.activeRecordingId == item.id
     val isPlaying = isActive && playbackState.isPlaying
@@ -953,13 +968,14 @@ private fun LatestRecordingQuickPlayer(
 
 @Composable
 private fun VisualizerStageCard(
-    captureState: CaptureState,
+    captureStateFlow: StateFlow<CaptureState>,
     settings: RecorderSettings,
     isProjectionArmed: Boolean,
     isProjectMediaAllowedBySystem: Boolean,
     previewTargetPath: String,
     onToggleCapture: () -> Unit
 ) {
+    val captureState by captureStateFlow.collectAsStateWithLifecycle()
     val studioColors = LocalStudioColors.current
     val capturing = captureState as? CaptureState.Capturing
     val isCapturing = capturing != null

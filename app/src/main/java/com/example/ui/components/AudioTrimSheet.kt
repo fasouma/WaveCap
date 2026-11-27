@@ -587,6 +587,7 @@ private fun WaveformTrimScrubber(
     var activeDragTarget by remember { mutableStateOf(DragTarget.PLAYHEAD) }
 
     val safeDuration = totalDurationMs.coerceAtLeast(1L).toFloat()
+    val fallbackPeaks = remember { List(64) { 0.35f } }
 
     Canvas(
         modifier = Modifier
@@ -642,7 +643,7 @@ private fun WaveformTrimScrubber(
         val playheadX = ((playheadMs.toFloat() / safeDuration) * w).coerceIn(startX, endX)
 
         // Draw waveform bars
-        val barList = if (peaks.isNotEmpty()) peaks else List(64) { 0.35f }
+        val barList = if (peaks.isNotEmpty()) peaks else fallbackPeaks
         val barCount = barList.size
         val slotWidth = w / barCount
         val barWidth = (slotWidth * 0.58f).coerceIn(2.dp.toPx(), 8.dp.toPx())
